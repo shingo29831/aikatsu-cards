@@ -72,6 +72,12 @@
       this._setSyncBadge('公式サイトからカード情報を取得中...', 'loading');
       try {
         const result = await this._dataService.loadOfficialAndCatalogCards();
+        if (result.filterOptions && typeof uiRenderer.syncSelectOptions === 'function') {
+          uiRenderer.syncSelectOptions(this._el.filterType, result.filterOptions.type);
+          uiRenderer.syncSelectOptions(this._el.filterRarity, result.filterOptions.rarity);
+          uiRenderer.syncSelectOptions(this._el.filterCategory, result.filterOptions.category);
+          uiRenderer.syncSelectOptions(this._el.filterBrand, result.filterOptions.brand);
+        }
         this._storage.saveOfficialCache(result.rawStructure);
         this._applyMasterData(result.rawStructure, false);
         const label =

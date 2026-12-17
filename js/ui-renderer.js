@@ -131,6 +131,30 @@
   }
 
   /**
+   * 公式サイトやカードデータから取得した絞り込み選択肢をセレクトボックスへマージ反映する
+   * @param {HTMLSelectElement|null} selectEl
+   * @param {Array<{value: string, label: string}>} options
+   */
+  function syncSelectOptions(selectEl, options) {
+    if (!selectEl || !Array.isArray(options) || options.length === 0) return;
+    const existingValues = new Set(Array.from(selectEl.options).map((o) => o.value));
+    const existingLabels = new Set(
+      Array.from(selectEl.options).map((o) => (o.textContent || '').trim())
+    );
+    options.forEach((item) => {
+      if (!item || !item.value) return;
+      const label = (item.label || item.value).trim();
+      if (existingValues.has(item.value) || existingLabels.has(label)) return;
+      const opt = document.createElement('option');
+      opt.value = item.value;
+      opt.textContent = label;
+      selectEl.appendChild(opt);
+      existingValues.add(item.value);
+      existingLabels.add(label);
+    });
+  }
+
+  /**
    * data-label-full / data-label-short 属性を持つoptionの表示文言を画面幅に応じて切り替える
    * @param {HTMLSelectElement|null} selectEl
    * @param {boolean} isCompact
@@ -343,6 +367,7 @@
     updateGaugeProgress,
     renderStatsDashboard,
     populateSeriesSelect,
+    syncSelectOptions,
     syncResponsiveSelectLabels,
     applyDisplayModeUI,
     renderCardGrid,

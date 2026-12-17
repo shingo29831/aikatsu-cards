@@ -56,17 +56,40 @@
     const doc = parser.parseFromString(htmlText, 'text/html');
     const metaLookup = metadataMap instanceof Map ? metadataMap : new Map();
 
-    // 公式サイトの弾数ドロップダウンから全シリーズ定義を順序付きで取得
+    const extractDropdownOptions = (inputName) => {
+      const options = [];
+      const seen = new Set();
+      const inputEl = doc.querySelector(`input[name="${inputName}"]`);
+      // inputが.dropdown外にある旧構造にもフォールバック対応
+      const container =
+        (inputEl && (inputEl.closest('.dropdown') || inputEl.closest('.searchBox'))) ||
+        doc.querySelector(`.searchBox--${inputName}`);
+      if (!container) return options;
+      container.querySelectorAll('.dropdown__option[data-value]').forEach((btn) => {
+        const val = (btn.getAttribute('data-value') || '').trim();
+        const label = (btn.textContent || '').trim();
+        if (val && label && !seen.has(val)) {
+          seen.add(val);
+          options.push({ value: val, label });
+        }
+      });
+      return options;
+    };
+
+    // 公式サイトの全ドロップダウンから弾数・各種絞り込み選択肢を順序付きで取得
     const officialSeriesMap = new Map();
     const seriesOptions = [];
-    doc.querySelectorAll('.searchBox--series .dropdown__option[data-value]').forEach((btn) => {
-      const val = (btn.getAttribute('data-value') || '').trim();
-      const label = (btn.textContent || '').trim();
-      if (val && label && !officialSeriesMap.has(val)) {
-        officialSeriesMap.set(val, label);
-        seriesOptions.push({ id: val, name: label });
-      }
+    extractDropdownOptions('series').forEach((opt) => {
+      officialSeriesMap.set(opt.value, opt.label);
+      seriesOptions.push({ id: opt.value, name: opt.label });
     });
+
+    const filterOptions = {
+      type: extractDropdownOptions('type'),
+      rarity: extractDropdownOptions('rarity'),
+      category: extractDropdownOptions('category'),
+      brand: extractDropdownOptions('brand')
+    };
 
     const selectedSeriesInput = doc.querySelector(
       '.searchBox--series input[name="series"], input.js-dropdownValue[name="series"]'
@@ -200,6 +223,7 @@
       cards: extractedCards,
       pageUrls,
       seriesOptions,
+      filterOptions,
       selectedSeriesId
     };
   }
@@ -418,21 +442,73 @@
           }
         }
 
+        // 内蔵カタログのみに存在するシリーズ・カードも取りこぼさず補完
+        if (fallbackData && fallbackData !== localCatalog) {
+          try {
+            const normalizedFallback = helpers.normalizeCardData(fallbackData);
+            normalizedFallback.cards.forEach((fbCard) => {
+              if (!allCardsMap.has(fbCard.id)) {
+                allCardsMap.set(fbCard.id, fbCard);
+                if (!grouped.has(fbCard.seriesId)) {
+                  grouped.set(fbCard.seriesId, {
+                    id: fbCard.seriesId,
+                    name: fbCard.seriesName,
+                    cards: []
+                  });
+                }
+                grouped.get(fbCard.seriesId).cards.push(fbCard);
+              }
+            });
+          } catch (_e) {
+            // 補完失敗時はスキップ
+          }
+        }
+
         const nonEmptyGroups = Array.from(grouped.values()).filter((g) => g.cards.length > 0);
         return {
           rawStructure: nonEmptyGroups,
+          filterOptions: firstParsed.filterOptions,
           source: 'official'
         };
       }
     } catch (_err) {
-      // 公式サイト接続不可時はローカルJSONへフォールバック
+      // 公式サイト接続不可時はローカルJSON優先で内蔵カタログを統合フォールバック
     }
 
-    if (localCatalog) {
-      return {
-        rawStructure: localCatalog,
-        source: fetchedCatalog ? 'local-json' : 'fallback-master'
-      };
+    if (localCatalog || fallbackData) {
+      const mergedGroups = new Map();
+      const seenFallbackIds = new Set();
+      const sources =
+        localCatalog && fallbackData && localCatalog !== fallbackData
+          ? [localCatalog, fallbackData]
+          : [localCatalog || fallbackData];
+      sources.forEach((src) => {
+        if (!src) return;
+        try {
+          const normalized = helpers.normalizeCardData(src);
+          normalized.cards.forEach((card) => {
+            if (seenFallbackIds.has(card.id)) return;
+            seenFallbackIds.add(card.id);
+            if (!mergedGroups.has(card.seriesId)) {
+              mergedGroups.set(card.seriesId, {
+                id: card.seriesId,
+                name: card.seriesName,
+                cards: []
+              });
+            }
+            mergedGroups.get(card.seriesId).cards.push(card);
+          });
+        } catch (_e) {
+          // 不正ソースはスキップ
+        }
+      });
+      const mergedList = Array.from(mergedGroups.values());
+      if (mergedList.length > 0) {
+        return {
+          rawStructure: mergedList,
+          source: fetchedCatalog ? 'local-json' : 'fallback-master'
+        };
+      }
     }
 
     throw new Error('カードデータを読み込めませんでした。');

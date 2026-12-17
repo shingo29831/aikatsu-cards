@@ -183,6 +183,30 @@
     ['E1-85', 'イエローブロッサムブーツ', 'N', 'ポップ', 'シューズ', 'ノーブランド']
   ];
 
+  // 公式カードリスト2弾(629002)の全85枚定義（横向きカードはアクセサリーとして分類）
+  const SERIES2_RARITIES = [
+    'PR', 'PR', 'PR', 'R', 'R', 'R', 'R', 'R', 'R', 'R',
+    'R', 'R', 'N', 'N', 'N', 'N', 'N', 'ER', 'PR', 'PR',
+    'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R',
+    'N', 'N', 'N', 'N', 'N', 'N', 'N', 'N', 'N', 'ER',
+    'ER', 'PR', 'PR', 'PR', 'PR', 'PR', 'PR', 'PR', 'R', 'R',
+    'R', 'R', 'R', 'R', 'N', 'N', 'N', 'N', 'N', 'N',
+    'N', 'N', 'N', 'ER', 'ER', 'PR', 'PR', 'PR', 'PR', 'PR',
+    'PR', 'PR', 'R', 'R', 'R', 'R', 'R', 'R', 'N', 'N',
+    'N', 'N', 'N', 'N', 'ER'
+  ];
+  const SERIES2_SIDEWAY_NUMS = new Set([7, 24, 45, 60, 69, 72]);
+
+  const SERIES2_CARDS = SERIES2_RARITIES.map((rarity, idx) => {
+    const seq = idx + 1;
+    const id = `E2-${String(seq).padStart(2, '0')}`;
+    const isSideway = SERIES2_SIDEWAY_NUMS.has(seq);
+    return {
+      ...createCardEntry([id, id, rarity, '', isSideway ? 'アクセサリー' : '', 'ノーブランド']),
+      isSideway
+    };
+  });
+
   /**
    * 初期マスターデータ（file:// 直開き時でも動作するようフォールバックとして保持）
    */
@@ -196,6 +220,11 @@
    * ネットワーク・ローカルJSON双方が取得不可の場合でも全シリーズを復元できる内蔵カタログデータ
    */
   const FALLBACK_CATALOG_DATA = [
+    {
+      id: '629002',
+      name: '2弾',
+      cards: SERIES2_CARDS
+    },
     {
       id: '629001',
       name: '1弾',
