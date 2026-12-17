@@ -149,7 +149,7 @@
     const match = num.match(/^E(\d+)-/);
     if (match) {
       const bulletNo = match[1];
-      const officialCode = `62900${bulletNo}`;
+      const officialCode = `629${String(bulletNo).padStart(3, '0')}`;
       return {
         seriesId: officialCode,
         seriesName: (officialSeriesMap && officialSeriesMap.get(officialCode)) || `${bulletNo}弾`
@@ -181,261 +181,28 @@
   }
 
 
-  function parseOfficialCardListHtml(htmlText, metadataMap, baseUrl) {
-    if (!htmlText || typeof htmlText !== 'string') {
-      throw new Error('解析対象のHTMLが空です。');
-    }
-
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(htmlText, 'text/html');
-    const metaLookup = metadataMap instanceof Map ? metadataMap : new Map();
-
-    // 公式サイトの弾数ドロップダウンからシリーズ定義を取得
-    const officialSeriesMap = new Map();
-    doc.querySelectorAll('.searchBox--series .dropdown__option[data-value]').forEach((btn) => {
-      const val = (btn.getAttribute('data-value') || '').trim();
-      const label = (btn.textContent || '').trim();
-      if (val && label) {
-        officialSeriesMap.set(val, label);
-      }
-    });
-
-    // 別ページへの実URLリンクが存在する場合は抽出
-    const pageUrls = [];
-    doc.querySelectorAll('.pagerCol a[href]').forEach((a) => {
-      const href = (a.getAttribute('href') || '').trim();
-      if (href && !/^javascript:/i.test(href) && href !== '#') {
-        const resolved = resolveOfficialUrl(href, baseUrl);
-        if (resolved && !pageUrls.includes(resolved)) {
-          pageUrls.push(resolved);
-        }
-      }
-    });
-
-    // display:none が付与された別ページ分 (pcPage-1..N, spPage-1..M) も含めて全カード要素を抽出
-    const itemEls = doc.querySelectorAll('.cardListBox .cardList__item, li.cardList__item');
-    const extractedCards = [];
-    const seenIds = new Set();
-
-    itemEls.forEach((li) => {
-      const thumbAnchor = li.querySelector('.cardList__thumb, a[data-src]');
-      const thumbImg = li.querySelector('.cardList__img, img');
-      const modalTargetId = thumbAnchor
-        ? (thumbAnchor.getAttribute('data-src') || '').replace(/^#/, '').trim()
-        : '';
-      const modalEl =
-        li.querySelector('.cardModal') ||
-        (modalTargetId ? doc.getElementById(modalTargetId) : null);
-
-      const dataSrc = modalTargetId.replace(/^cardModal-/, '').trim();
-      const altToken = thumbImg ? (thumbImg.getAttribute('alt') || '').trim() : '';
-      const rawFrontSrc =
-        (thumbImg &&
-          (thumbImg.getAttribute('data-src') ||
-            thumbImg.getAttribute('data-lazy') ||
-            thumbImg.getAttribute('data-original') ||
-            thumbImg.getAttribute('src'))) ||
-        '';
-      const fileTokenMatch = rawFrontSrc.match(/\/([^\/]+?)\.webp$/i);
-      const rawToken = dataSrc || altToken || (fileTokenMatch ? fileTokenMatch[1] : '');
-      if (!rawToken) return;
-
-      // 例: "E1-01_PR" -> number: "E1-01", rarity: "PR"
-      const tokenParts = rawToken.match(/^([A-Za-z0-9]+-\d+[A-Za-z0-9]*?)(?:_([A-Za-z0-9]+))?$/);
-      const cardId = tokenParts ? tokenParts[1] : rawToken;
-      const parsedRarity = tokenParts && tokenParts[2] ? tokenParts[2].toUpperCase() : '';
-
-      if (seenIds.has(cardId)) return;
-      seenIds.add(cardId);
-
-      const frontModalImg = modalEl
-        ? modalEl.querySelector('.cardModal__face--front img')
-        : null;
-      const backModalImg = modalEl
-        ? modalEl.querySelector('.cardModal__face--back img')
-        : null;
-
-      const frontUrl = resolveOfficialUrl(
-        (frontModalImg && (frontModalImg.getAttribute('data-src') || frontModalImg.getAttribute('src'))) || rawFrontSrc,
-        baseUrl
-      );
-      const backUrl = resolveOfficialUrl(
-        backModalImg && (backModalImg.getAttribute('data-src') || backModalImg.getAttribute('src')),
-        baseUrl
-      ) || deriveBackImageUrl(frontUrl);
-
-      // モーダル内の入手方法テキスト（改行タグはスラッシュ区切りに変換）
-      let obtainMethod = '';
-      if (modalEl) {
-        const infoTxtEl = modalEl.querySelector('.cardModal__infoTxt');
-        if (infoTxtEl) {
-          const clone = infoTxtEl.cloneNode(true);
-          clone.querySelectorAll('br').forEach((br) => br.replaceWith(' / '));
-          obtainMethod = (clone.textContent || '').replace(/\s+/g, ' ').trim();
-        }
-      }
-
-      const isSideway =
-        li.classList.contains('sideway') ||
-        Boolean(modalEl && modalEl.classList.contains('sideway'));
-
-      const meta = metaLookup.get(cardId.toUpperCase()) || {};
-      const seriesInfo = inferSeriesFromNumber(cardId, officialSeriesMap);
-      const category = meta.category || (isSideway ? 'アクセサリー' : '未分類');
-
-      extractedCards.push({
-        id: cardId,
-        number: meta.number || cardId,
-        name: meta.name || cardId,
-        rarity: parsedRarity || meta.rarity || 'N',
-        type: meta.type || 'キュート',
-        category,
-        brand: meta.brand || 'ノーブランド',
-        imageUrl: frontUrl || meta.imageUrl || '',
-        backImageUrl: backUrl || meta.backImageUrl || deriveBackImageUrl(frontUrl || meta.imageUrl || ''),
-        obtainMethod: obtainMethod || meta.obtainMethod || PROMO_OBTAIN_MAP[cardId.toUpperCase()] || '',
-        isSideway: Boolean(isSideway || meta.isSideway || category === 'アクセサリー'),
-        seriesId: meta.seriesId || seriesInfo.seriesId,
-        seriesName: meta.seriesName || seriesInfo.seriesName
-      });
-    });
-
-    // シリーズ単位にグループ化
-    const groupMap = new Map();
-    extractedCards.forEach((card) => {
-      if (!groupMap.has(card.seriesId)) {
-        groupMap.set(card.seriesId, {
-          id: card.seriesId,
-          name: card.seriesName,
-          cards: []
-        });
-      }
-      groupMap.get(card.seriesId).cards.push(card);
-    });
-
-    return {
-      seriesGroups: Array.from(groupMap.values()),
-      cards: extractedCards,
-      pageUrls
-    };
+  function getSyncModule() {
+    return ensureModule('AikatsuOfficialSync', './official-sync.js');
   }
 
-
-  async function fetchTextWithTimeout(url, fetchFn, timeoutMs = 8000) {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    try {
-      const res = await fetchFn(url, {
-        cache: 'no-store',
-        signal: controller ? controller.signal : undefined
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      return await res.text();
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+  function parseOfficialCardListHtml(htmlText, metadataMap, baseUrl, parseOptions) {
+    return getSyncModule().parseOfficialCardListHtml(htmlText, metadataMap, baseUrl, parseOptions);
   }
 
-
-  async function fetchOfficialHtmlWithFallback(targetUrl, fetchImpl) {
-    const fetchFn = (fetchImpl || global.fetch).bind(global);
-    const candidates = [
-      { url: targetUrl, type: 'raw' },
-      { url: `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`, type: 'raw' },
-      { url: `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`, type: 'allorigins-json' },
-      { url: `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`, type: 'raw' },
-      { url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`, type: 'raw' }
-    ];
-
-    for (const candidate of candidates) {
-      try {
-        const text = await fetchTextWithTimeout(candidate.url, fetchFn, 7500);
-        const html = candidate.type === 'allorigins-json' ? JSON.parse(text).contents : text;
-        if (html && html.includes('cardList')) {
-          return html;
-        }
-      } catch (_e) {
-        // 次のフォールバック候補へ移行
-      }
-    }
-    throw new Error('公式サイトからカードリストHTMLを取得できませんでした。');
+  function fetchTextWithTimeout(url, fetchFn, timeoutMs, fetchInit) {
+    return getSyncModule().fetchTextWithTimeout(url, fetchFn, timeoutMs, fetchInit);
   }
 
-
-  async function fetchLocalCatalogJson(fetchImpl) {
-    try {
-      const fetchFn = (fetchImpl || global.fetch).bind(global);
-      const res = await fetchFn(LOCAL_CATALOG_PATH, { cache: 'no-store' });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (_e) {
-      return null;
-    }
+  function fetchOfficialHtmlWithFallback(targetUrl, fetchImpl, options) {
+    return getSyncModule().fetchOfficialHtmlWithFallback(targetUrl, fetchImpl, options);
   }
 
+  function fetchLocalCatalogJson(fetchImpl) {
+    return getSyncModule().fetchLocalCatalogJson(fetchImpl);
+  }
 
-  async function loadOfficialAndCatalogCards(options = {}) {
-    const fetchedCatalog =
-      options.existingCatalog || (await fetchLocalCatalogJson(options.fetchImpl));
-    const localCatalog = fetchedCatalog || FALLBACK_CATALOG_DATA;
-    const metadataMap = buildMetadataMap(localCatalog);
-
-    try {
-      const firstPageHtml = await fetchOfficialHtmlWithFallback(OFFICIAL_CARDLIST_URL, options.fetchImpl);
-      const firstParsed = parseOfficialCardListHtml(firstPageHtml, metadataMap, OFFICIAL_CARDLIST_BASE);
-
-      const allCardsMap = new Map();
-      firstParsed.cards.forEach((c) => allCardsMap.set(c.id, c));
-
-      // ページネーションが別URLに分割されている場合も全ページ巡回して統合
-      const extraUrls = firstParsed.pageUrls.filter((u) => u !== OFFICIAL_CARDLIST_URL);
-      if (extraUrls.length > 0) {
-        const pageResults = await Promise.allSettled(
-          extraUrls.map((pageUrl) => fetchOfficialHtmlWithFallback(pageUrl, options.fetchImpl))
-        );
-        pageResults.forEach((res, idx) => {
-          if (res.status === 'fulfilled' && res.value) {
-            const pageParsed = parseOfficialCardListHtml(res.value, metadataMap, extraUrls[idx]);
-            pageParsed.cards.forEach((c) => {
-              if (!allCardsMap.has(c.id)) {
-                allCardsMap.set(c.id, c);
-              }
-            });
-          }
-        });
-      }
-
-      if (allCardsMap.size > 0) {
-        const grouped = new Map();
-        Array.from(allCardsMap.values()).forEach((card) => {
-          if (!grouped.has(card.seriesId)) {
-            grouped.set(card.seriesId, {
-              id: card.seriesId,
-              name: card.seriesName,
-              cards: []
-            });
-          }
-          grouped.get(card.seriesId).cards.push(card);
-        });
-        return {
-          rawStructure: Array.from(grouped.values()),
-          source: 'official'
-        };
-      }
-    } catch (_err) {
-      // 公式サイト接続不可時はローカルJSONへフォールバック
-    }
-
-    if (localCatalog) {
-      return {
-        rawStructure: localCatalog,
-        source: fetchedCatalog ? 'local-json' : 'fallback-master'
-      };
-    }
-
-    throw new Error('カードデータを読み込めませんでした。');
+  function loadOfficialAndCatalogCards(options) {
+    return getSyncModule().loadOfficialAndCatalogCards(options);
   }
 
   global.AikatsuCardData = {
