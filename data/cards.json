@@ -116,6 +116,12 @@
       {"id":"EP-020","number":"EP-020","name":"エンジェリーベアパステルスカート","rarity":"N","type":"キュート","category":"ボトムス","brand":"エンジェリーシュガー","obtainMethod":"しまむら「アイカツスターズ！」「アイカツ！」グッズ","imageUrl":"../images/cardlist/card/EP-020_N.webp"},
       {"id":"EP-021","number":"EP-021","name":"エンジェリーベアスニーカー","rarity":"N","type":"キュート","category":"シューズ","brand":"エンジェリーシュガー","obtainMethod":"しまむら「アイカツスターズ！」「アイカツ！」グッズ","imageUrl":"../images/cardlist/card/EP-021_N.webp"},
       {"id":"EP-022","number":"EP-022","name":"エンジェリーベアリボン","rarity":"N","type":"キュート","category":"アクセサリー","brand":"エンジェリーシュガー","obtainMethod":"しまむら「アイカツスターズ！」「アイカツ！」グッズ","imageUrl":"../images/cardlist/card/EP-022_N.webp"},
+      {"id":"EP-023","number":"EP-023","name":"EP-023","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"一番くじちょこっと アイカツ！アンコール～めざせ☆最高のステージ！～ D賞","imageUrl":"../images/cardlist/card/EP-023_N.webp"},
+      {"id":"EP-024","number":"EP-024","name":"EP-024","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"一番くじちょこっと アイカツ！アンコール～めざせ☆最高のステージ！～ D賞","imageUrl":"../images/cardlist/card/EP-024_N.webp"},
+      {"id":"EP-025","number":"EP-025","name":"EP-025","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"一番くじちょこっと アイカツ！アンコール～めざせ☆最高のステージ！～ D賞","imageUrl":"../images/cardlist/card/EP-025_N.webp"},
+      {"id":"EP-026","number":"EP-026","name":"EP-026","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"一番くじちょこっと アイカツ！アンコール～めざせ☆最高のステージ！～ D賞","imageUrl":"../images/cardlist/card/EP-026_N.webp"},
+      {"id":"EP-027","number":"EP-027","name":"EP-027","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"一番くじちょこっと アイカツ！アンコール～めざせ☆最高のステージ！～ D賞","imageUrl":"../images/cardlist/card/EP-027_N.webp"},
+      {"id":"EP-028","number":"EP-028","name":"EP-028","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"一番くじちょこっと アイカツ！アンコール～めざせ☆最高のステージ！～ D賞","imageUrl":"../images/cardlist/card/EP-028_N.webp"},
       {"id":"EP-029","number":"EP-029","name":"スターライト学園制服","rarity":"R","type":"キュート","category":"トップス&ボトムス","brand":"ノーブランド","obtainMethod":"アイカツ！はじめようプレゼントキャンペーン","imageUrl":"../images/cardlist/card/EP-029_R.webp"},
       {"id":"EP-030","number":"EP-030","name":"スターライト学園ブーツ","rarity":"R","type":"キュート","category":"シューズ","brand":"ノーブランド","obtainMethod":"アイカツ！はじめようプレゼントキャンペーン","imageUrl":"../images/cardlist/card/EP-030_R.webp"},
       {"id":"EP-031","number":"EP-031","name":"ガーリーデビルトップス","rarity":"R","type":"キュート","category":"トップス","brand":"エンジェリーシュガー","obtainMethod":"データカードダス アイカツ！アンコール アイカツ！キャンペーン","imageUrl":"../images/cardlist/card/EP-031_R.webp"},
@@ -126,7 +132,14 @@
       {"id":"EP-036","number":"EP-036","name":"モンスターキャットファーブーツ","rarity":"R","type":"キュート","category":"シューズ","brand":"ドリーミークラウン","obtainMethod":"データカードダス アイカツ！アンコール アイカツ！キャンペーン","imageUrl":"../images/cardlist/card/EP-036_R.webp"},
       {"id":"EP-037","number":"EP-037","name":"エンブレムつきセーラーマリントップス&スカート","rarity":"N","type":"キュート","category":"トップス&ボトムス","brand":"ノーブランド","obtainMethod":"ちゃお2026年11月号ふろく","imageUrl":"../images/cardlist/card/EP-037_N.webp"},
       {"id":"EP-038","number":"EP-038","name":"ブルーワークブーツ","rarity":"N","type":"キュート","category":"シューズ","brand":"ノーブランド","obtainMethod":"ちゃお2026年11月号ふろく","imageUrl":"../images/cardlist/card/EP-038_N.webp"},
-      {"id":"EP-042","number":"EP-042","name":"たまごっちパラダイスカチューシャ","rarity":"PR","type":"ポップ","category":"アクセサリー","brand":"ノーブランド","obtainMethod":"Tamagotchi Paradise / アイカツフォン アンコール","imageUrl":"../images/cardlist/card/EP-042_PR.webp"}
+      {"id":"EP-039","number":"EP-039","name":"EP-039","rarity":"R","type":"","category":"","brand":"ノーブランド","obtainMethod":"アイカツ！オフィシャルストア店頭配布キャンペーン","imageUrl":"../images/cardlist/card/EP-039_R.webp"},
+      {"id":"EP-040","number":"EP-040","name":"EP-040","rarity":"R","type":"","category":"","brand":"ノーブランド","obtainMethod":"アイカツ！オフィシャルストア店頭配布キャンペーン","imageUrl":"../images/cardlist/card/EP-040_R.webp"},
+      {"id":"EP-041","number":"EP-041","name":"レジェンダリーチェックリボン","rarity":"R","type":"","category":"アクセサリー","brand":"ノーブランド","obtainMethod":"『レジェンダリーチェックリボン』プレゼントキャンペーン","imageUrl":"../images/cardlist/card/EP-041_R.webp"},
+      {"id":"EP-042","number":"EP-042","name":"たまごっちパラダイスカチューシャ","rarity":"PR","type":"ポップ","category":"アクセサリー","brand":"ノーブランド","obtainMethod":"Tamagotchi Paradise / アイカツフォン アンコール","imageUrl":"../images/cardlist/card/EP-042_PR.webp"},
+      {"id":"EP-050","number":"EP-050","name":"EP-050","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"ちゃお2027年1月号増刊 アイカツ！アンコール公式ファンブックふろく","imageUrl":"../images/cardlist/card/EP-050_N.webp"},
+      {"id":"EP-051","number":"EP-051","name":"EP-051","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"ちゃお2027年1月号増刊 アイカツ！アンコール公式ファンブックふろく","imageUrl":"../images/cardlist/card/EP-051_N.webp"},
+      {"id":"EP-052","number":"EP-052","name":"EP-052","rarity":"N","type":"","category":"アクセサリー","brand":"ノーブランド","obtainMethod":"ちゃお2027年1月号増刊 アイカツ！アンコール公式ファンブックふろく","imageUrl":"../images/cardlist/card/EP-052_N.webp"},
+      {"id":"EP-076","number":"EP-076","name":"EP-076","rarity":"N","type":"","category":"","brand":"ノーブランド","obtainMethod":"ちゃお2027年2月号ふろく","imageUrl":"../images/cardlist/card/EP-076_N.webp"}
     ]
   }
 ]
