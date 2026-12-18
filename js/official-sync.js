@@ -4,8 +4,9 @@
 (function (global) {
   'use strict';
 
-  const OFFICIAL_CARDLIST_URL = 'https://dcd.aikatsu.com/encore/cardlist/?search=true';
+  const OFFICIAL_CARDLIST_URL = 'https://dcd.aikatsu.com/encore/cardlist/?search=true&display=3';
   const OFFICIAL_CARDLIST_BASE = 'https://dcd.aikatsu.com/encore/cardlist/';
+  const OFFICIAL_DISPLAY_ALL = '3';
   const LOCAL_CATALOG_PATH = 'data/cards.json';
   const SERIES_CATALOG_PATHS = ['data/cards-series1.json', 'data/cards-promo.json'];
 
@@ -26,10 +27,26 @@
   function buildOfficialSeriesUrl(seriesId, baseUrl) {
     const url = new URL(baseUrl || OFFICIAL_CARDLIST_BASE);
     url.searchParams.set('search', 'true');
+    url.searchParams.set('display', OFFICIAL_DISPLAY_ALL);
     if (seriesId) {
       url.searchParams.set('series', String(seriesId));
     }
     return url.href;
+  }
+
+  // GETパラメータ無視で全弾HTMLが返った場合の誤分類を防ぐため選択中シリーズを検証
+  function extractSelectedSeriesIdFromHtml(htmlText) {
+    if (!htmlText || typeof htmlText !== 'string') return '';
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(htmlText, 'text/html');
+      const input = doc.querySelector(
+        '.searchBox--series input[name="series"], input.js-dropdownValue[name="series"]'
+      );
+      return input ? (input.getAttribute('value') || '').trim() : '';
+    } catch (_e) {
+      return '';
+    }
   }
 
   /**
@@ -138,8 +155,14 @@
       const rawToken = dataSrc || altToken || (fileTokenMatch ? fileTokenMatch[1] : '');
       if (!rawToken) return;
 
-      const tokenParts = rawToken.match(/^([A-Za-z0-9]+-\d+[A-Za-z0-9]*?)(?:_([A-Za-z0-9]+))?$/);
-      const cardId = tokenParts ? tokenParts[1] : rawToken;
+      const tokenParts = rawToken.match(
+        /^([A-Za-z0-9]+-\d+[A-Za-z0-9]*?)(?:_([A-Za-z0-9]+))?(?:_([A-Za-z0-9]+))?$/
+      );
+      const cardId = tokenParts
+        ? tokenParts[3]
+          ? `${tokenParts[1]}_${tokenParts[3]}`
+          : tokenParts[1]
+        : rawToken;
       const parsedRarity = tokenParts && tokenParts[2] ? tokenParts[2].toUpperCase() : '';
 
       if (seenIds.has(cardId)) return;
@@ -277,21 +300,31 @@
   }
 
   async function fetchOfficialSeriesHtml(seriesId, fetchImpl) {
-    const seriesUrl = buildOfficialSeriesUrl(seriesId, OFFICIAL_CARDLIST_BASE);
+    const targetId = String(seriesId || '').trim();
+    const seriesUrl = buildOfficialSeriesUrl(targetId, OFFICIAL_CARDLIST_BASE);
     try {
-      return await fetchOfficialHtmlWithFallback(seriesUrl, fetchImpl);
+      const html = await fetchOfficialHtmlWithFallback(seriesUrl, fetchImpl);
+      const selected = extractSelectedSeriesIdFromHtml(html);
+      if (!targetId || selected === targetId) {
+        return html;
+      }
+      // GETのseries指定が無視された場合はPOST送信で弾別HTMLを再取得
     } catch (_e) {
-      // GETで取得できない環境向けにPOST送信へフォールバック
-      const body = new URLSearchParams({ series: String(seriesId) }).toString();
-      return fetchOfficialHtmlWithFallback(OFFICIAL_CARDLIST_URL, fetchImpl, {
-        skipProxies: true,
-        fetchInit: {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body
-        }
-      });
+      // GET失敗時もPOST送信へフォールバック
     }
+
+    const body = new URLSearchParams({
+      series: targetId,
+      display: OFFICIAL_DISPLAY_ALL
+    }).toString();
+    return fetchOfficialHtmlWithFallback(OFFICIAL_CARDLIST_URL, fetchImpl, {
+      skipProxies: true,
+      fetchInit: {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body
+      }
+    });
   }
 
   async function fetchLocalCatalogJson(fetchImpl) {
@@ -337,15 +370,35 @@
       const firstParsed = parseOfficialCardListHtml(firstPageHtml, metadataMap, OFFICIAL_CARDLIST_BASE);
 
       const allCardsMap = new Map();
-      const registerCards = (cards) => {
+      const registerCards = (cards, { preferSeries = false } = {}) => {
         cards.forEach((c) => {
-          if (!allCardsMap.has(c.id)) {
+          const existing = allCardsMap.get(c.id);
+          if (!existing) {
             allCardsMap.set(c.id, c);
+            return;
+          }
+          // 初回全弾取得で 'other' 扱いされた別シリーズカードを弾別取得結果で確定更新
+          if (
+            preferSeries &&
+            c.seriesId &&
+            c.seriesId !== 'other' &&
+            (existing.seriesId === 'other' || !existing.seriesId)
+          ) {
+            existing.seriesId = c.seriesId;
+            existing.seriesName = c.seriesName || existing.seriesName;
+          }
+          if (!existing.obtainMethod && c.obtainMethod) {
+            existing.obtainMethod = c.obtainMethod;
           }
         });
       };
 
-      const fetchAndRegisterExtraPages = async (pageUrls, excludeUrl, parseOptions) => {
+      const fetchAndRegisterExtraPages = async (
+        pageUrls,
+        excludeUrl,
+        parseOptions,
+        registerOptions
+      ) => {
         const extraUrls = (pageUrls || []).filter((u) => u !== excludeUrl);
         if (extraUrls.length === 0) return;
         const pageResults = await Promise.allSettled(
@@ -359,7 +412,7 @@
               extraUrls[idx],
               parseOptions
             );
-            registerCards(pageParsed.cards);
+            registerCards(pageParsed.cards, registerOptions);
           }
         });
       };
@@ -380,17 +433,25 @@
           if (res.status === 'fulfilled' && res.value) {
             const targetSeries = remainingSeries[idx];
             const seriesUrl = buildOfficialSeriesUrl(targetSeries.id, OFFICIAL_CARDLIST_BASE);
-            const parseOptions = { forcedSeries: targetSeries };
+            const selected = extractSelectedSeriesIdFromHtml(res.value);
+            const isMatchedSeries = selected === String(targetSeries.id);
+            const parseOptions = isMatchedSeries ? { forcedSeries: targetSeries } : {};
+            const registerOptions = { preferSeries: isMatchedSeries };
             const parsed = parseOfficialCardListHtml(
               res.value,
               metadataMap,
               OFFICIAL_CARDLIST_BASE,
               parseOptions
             );
-            registerCards(parsed.cards);
+            registerCards(parsed.cards, registerOptions);
             if (parsed.pageUrls && parsed.pageUrls.length > 0) {
               extraPageTasks.push(
-                fetchAndRegisterExtraPages(parsed.pageUrls, seriesUrl, parseOptions)
+                fetchAndRegisterExtraPages(
+                  parsed.pageUrls,
+                  seriesUrl,
+                  parseOptions,
+                  registerOptions
+                )
               );
             }
           }
