@@ -304,20 +304,30 @@
     const fetchFn = (fetchImpl || global.fetch).bind(global);
     const fetchInit = options.fetchInit || {};
     const isNonGet = Boolean(fetchInit.method && String(fetchInit.method).toUpperCase() !== 'GET');
-    const candidates = [{ url: targetUrl, type: 'raw', init: fetchInit }];
+    const customProxy = options.corsProxyUrl || global.AIKATSU_CORS_PROXY_URL || '';
+    const candidates = [];
+
+    if (customProxy) {
+      const sep = customProxy.includes('?') ? '&' : '?';
+      candidates.push({
+        url: `${customProxy}${sep}url=${encodeURIComponent(targetUrl)}`,
+        type: 'raw',
+        init: fetchInit
+      });
+    }
+    candidates.push({ url: targetUrl, type: 'raw', init: fetchInit });
 
     if (!options.skipProxies) {
       if (isNonGet) {
         // POST転送対応のCORSプロキシのみを使用
         candidates.push(
-          { url: `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`, type: 'raw', init: fetchInit },
-          { url: `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`, type: 'raw', init: fetchInit }
+          { url: `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`, type: 'raw', init: fetchInit }
         );
       } else {
         candidates.push(
           { url: `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`, type: 'raw' },
           { url: `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`, type: 'allorigins-json' },
-          { url: `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`, type: 'raw' },
+          { url: `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`, type: 'raw' },
           { url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`, type: 'raw' }
         );
       }
@@ -409,12 +419,15 @@
 
     let nextIndex = 0;
     // CORSプロキシのレート制限と接続枯渇を防ぐため同時実行数を制限
+    let consecutiveFailures = 0;
     const worker = async () => {
       while (nextIndex < tasks.length) {
+        if (consecutiveFailures >= 3) break;
         const { field, value } = tasks[nextIndex++];
         if (!hasMissingField(field)) continue;
         try {
           const html = await fetchOfficialFilteredHtml(field, value, fetchImpl, syncState);
+          consecutiveFailures = 0;
           const selected = extractSelectedFilterValueFromHtml(html, field);
           if (selected !== value) continue;
           const parsed = parseOfficialCardListHtml(html, metadataMap, OFFICIAL_CARDLIST_BASE);
@@ -434,7 +447,7 @@
             });
           }
         } catch (_e) {
-          // 個別の属性取得失敗は無視して残りの選択肢を継続
+          consecutiveFailures += 1;
         }
       }
     };
