@@ -24,29 +24,41 @@
     return id === '629901' ? 'promo' : id;
   }
 
-  function buildOfficialSeriesUrl(seriesId, baseUrl) {
+  function buildOfficialFilterUrl(params, baseUrl) {
     const url = new URL(baseUrl || OFFICIAL_CARDLIST_BASE);
     url.searchParams.set('search', 'true');
     url.searchParams.set('display', OFFICIAL_DISPLAY_ALL);
-    if (seriesId) {
-      url.searchParams.set('series', String(seriesId));
-    }
+    Object.entries(params || {}).forEach(([key, val]) => {
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        url.searchParams.set(key, String(val).trim());
+      }
+    });
     return url.href;
   }
 
-  // GETパラメータ無視で全弾HTMLが返った場合の誤分類を防ぐため選択中シリーズを検証
-  function extractSelectedSeriesIdFromHtml(htmlText) {
-    if (!htmlText || typeof htmlText !== 'string') return '';
+  function buildOfficialSeriesUrl(seriesId, baseUrl) {
+    return buildOfficialFilterUrl(seriesId ? { series: seriesId } : {}, baseUrl);
+  }
+
+  // GETパラメータ無視で全件HTMLが返った場合の誤分類を防ぐため選択中フォーム値を検証
+  function extractSelectedFilterValueFromHtml(htmlText, fieldName) {
+    if (!htmlText || typeof htmlText !== 'string' || !/^[A-Za-z0-9_-]+$/.test(String(fieldName || ''))) {
+      return '';
+    }
     try {
       const parser = new DOMParser();
       const doc = parser.parseFromString(htmlText, 'text/html');
       const input = doc.querySelector(
-        '.searchBox--series input[name="series"], input.js-dropdownValue[name="series"]'
+        `input.js-dropdownValue[name="${fieldName}"], input[name="${fieldName}"]`
       );
       return input ? (input.getAttribute('value') || '').trim() : '';
     } catch (_e) {
       return '';
     }
+  }
+
+  function extractSelectedSeriesIdFromHtml(htmlText) {
+    return extractSelectedFilterValueFromHtml(htmlText, 'series');
   }
 
   /**
@@ -210,16 +222,16 @@
         (selectedSeriesId && officialSeriesMap.get(selectedSeriesId)) ||
         meta.seriesName ||
         inferred.seriesName;
-      const category = meta.category || (isSideway ? 'アクセサリー' : '未分類');
+      const category = meta.category || (isSideway ? 'アクセサリー' : '');
 
       extractedCards.push({
         id: cardId,
         number: meta.number || cardId,
         name: meta.name || cardId,
         rarity: parsedRarity || meta.rarity || 'N',
-        type: meta.type || 'キュート',
+        type: meta.type || '',
         category,
-        brand: meta.brand || 'ノーブランド',
+        brand: meta.brand || '',
         imageUrl: frontUrl || meta.imageUrl || '',
         backImageUrl: backUrl || meta.backImageUrl || deriveBack(frontUrl || meta.imageUrl || ''),
         obtainMethod: obtainMethod || meta.obtainMethod || promoMap[cardId.toUpperCase()] || '',
@@ -299,22 +311,25 @@
     throw new Error('公式サイトからカードリストHTMLを取得できませんでした。');
   }
 
-  async function fetchOfficialSeriesHtml(seriesId, fetchImpl) {
-    const targetId = String(seriesId || '').trim();
-    const seriesUrl = buildOfficialSeriesUrl(targetId, OFFICIAL_CARDLIST_BASE);
+  async function fetchOfficialFilteredHtml(fieldName, fieldValue, fetchImpl) {
+    const targetVal = String(fieldValue || '').trim();
+    const filterUrl = buildOfficialFilterUrl(
+      targetVal ? { [fieldName]: targetVal } : {},
+      OFFICIAL_CARDLIST_BASE
+    );
     try {
-      const html = await fetchOfficialHtmlWithFallback(seriesUrl, fetchImpl);
-      const selected = extractSelectedSeriesIdFromHtml(html);
-      if (!targetId || selected === targetId) {
+      const html = await fetchOfficialHtmlWithFallback(filterUrl, fetchImpl);
+      const selected = extractSelectedFilterValueFromHtml(html, fieldName);
+      if (!targetVal || selected === targetVal) {
         return html;
       }
-      // GETのseries指定が無視された場合はPOST送信で弾別HTMLを再取得
+      // GETの条件指定が無視された場合はPOST送信で絞り込みHTMLを再取得
     } catch (_e) {
       // GET失敗時もPOST送信へフォールバック
     }
 
     const body = new URLSearchParams({
-      series: targetId,
+      [fieldName]: targetVal,
       display: OFFICIAL_DISPLAY_ALL
     }).toString();
     return fetchOfficialHtmlWithFallback(OFFICIAL_CARDLIST_URL, fetchImpl, {
@@ -325,6 +340,76 @@
         body
       }
     });
+  }
+
+  async function fetchOfficialSeriesHtml(seriesId, fetchImpl) {
+    return fetchOfficialFilteredHtml('series', seriesId, fetchImpl);
+  }
+
+  async function enrichMissingAttributesFromOfficial(allCardsMap, filterOptions, metadataMap, fetchImpl) {
+    const ENRICH_CONCURRENCY = 4;
+    const fields = ['type', 'category', 'brand'];
+    const tasks = [];
+    const hasMissingField = (field) =>
+      Array.from(allCardsMap.values()).some((card) => !card[field]);
+
+    fields.forEach((field) => {
+      if (!hasMissingField(field)) return;
+      const opts = (filterOptions && filterOptions[field]) || [];
+      opts.forEach((opt) => {
+        if (!opt || !opt.value) return;
+        tasks.push({ field, value: opt.value });
+      });
+    });
+
+    if (tasks.length === 0) return;
+
+    const applyMatchedCards = (field, value, cards) => {
+      cards.forEach((c) => {
+        const target = allCardsMap.get(c.id);
+        if (target && !target[field]) {
+          target[field] = value;
+          if (field === 'category' && value === 'アクセサリー') {
+            target.isSideway = true;
+          }
+        }
+      });
+    };
+
+    let nextIndex = 0;
+    // CORSプロキシのレート制限と接続枯渇を防ぐため同時実行数を制限
+    const worker = async () => {
+      while (nextIndex < tasks.length) {
+        const { field, value } = tasks[nextIndex++];
+        if (!hasMissingField(field)) continue;
+        try {
+          const html = await fetchOfficialFilteredHtml(field, value, fetchImpl);
+          const selected = extractSelectedFilterValueFromHtml(html, field);
+          if (selected !== value) continue;
+          const parsed = parseOfficialCardListHtml(html, metadataMap, OFFICIAL_CARDLIST_BASE);
+          applyMatchedCards(field, value, parsed.cards);
+
+          const filterUrl = buildOfficialFilterUrl({ [field]: value }, OFFICIAL_CARDLIST_BASE);
+          const extraUrls = (parsed.pageUrls || []).filter((u) => u !== filterUrl);
+          if (extraUrls.length > 0) {
+            const extraResults = await Promise.allSettled(
+              extraUrls.map((u) => fetchOfficialHtmlWithFallback(u, fetchImpl))
+            );
+            extraResults.forEach((res, idx) => {
+              if (res.status === 'fulfilled' && res.value) {
+                const extraParsed = parseOfficialCardListHtml(res.value, metadataMap, extraUrls[idx]);
+                applyMatchedCards(field, value, extraParsed.cards);
+              }
+            });
+          }
+        } catch (_e) {
+          // 個別の属性取得失敗は無視して残りの選択肢を継続
+        }
+      }
+    };
+
+    const workerCount = Math.min(ENRICH_CONCURRENCY, tasks.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
   }
 
   async function fetchLocalCatalogJson(fetchImpl) {
@@ -462,6 +547,18 @@
       }
 
       if (allCardsMap.size > 0) {
+        // メタデータ未登録カードのタイプ・カテゴリ・ブランドを公式検索結果から逆引き補完
+        await enrichMissingAttributesFromOfficial(
+          allCardsMap,
+          firstParsed.filterOptions,
+          metadataMap,
+          options.fetchImpl
+        );
+        allCardsMap.forEach((card) => {
+          if (!card.category) card.category = card.isSideway ? 'アクセサリー' : '未分類';
+          if (!card.brand) card.brand = 'ノーブランド';
+        });
+
         // 公式ドロップダウン順を優先してグループ化し、未取得弾はローカルカタログで補完
         const grouped = new Map();
         (firstParsed.seriesOptions || []).forEach((s) => {
