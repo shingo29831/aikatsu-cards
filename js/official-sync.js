@@ -6,6 +6,7 @@
 
   const OFFICIAL_CARDLIST_URL = 'https://dcd.aikatsu.com/encore/cardlist/?search=true&display=3';
   const OFFICIAL_CARDLIST_BASE = 'https://dcd.aikatsu.com/encore/cardlist/';
+  const OFFICIAL_SEARCH_POST_URL = 'https://dcd.aikatsu.com/encore/cardlist/?search=true';
   const OFFICIAL_DISPLAY_ALL = '3';
   const LOCAL_CATALOG_PATH = 'data/cards.json';
   const SERIES_CATALOG_PATHS = ['data/cards-series1.json', 'data/cards-promo.json'];
@@ -38,6 +39,24 @@
 
   function buildOfficialSeriesUrl(seriesId, baseUrl) {
     return buildOfficialFilterUrl(seriesId ? { series: seriesId } : {}, baseUrl);
+  }
+
+  function buildOfficialSearchFormBody(params) {
+    const formValues = {
+      free: '',
+      series: '',
+      type: '',
+      rarity: '',
+      category: '',
+      brand: '',
+      display: OFFICIAL_DISPLAY_ALL
+    };
+    Object.entries(params || {}).forEach(([key, val]) => {
+      if (val !== undefined && val !== null) {
+        formValues[key] = String(val).trim();
+      }
+    });
+    return new URLSearchParams(formValues).toString();
   }
 
   // GETパラメータ無視で全件HTMLが返った場合の誤分類を防ぐため選択中フォーム値を検証
@@ -287,14 +306,21 @@
     const isNonGet = Boolean(fetchInit.method && String(fetchInit.method).toUpperCase() !== 'GET');
     const candidates = [{ url: targetUrl, type: 'raw', init: fetchInit }];
 
-    // GET以外のメソッドはGET専用CORSプロキシへ流すと意図しないURLが取得されるため除外
-    if (!isNonGet && !options.skipProxies) {
-      candidates.push(
-        { url: `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`, type: 'raw' },
-        { url: `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`, type: 'allorigins-json' },
-        { url: `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`, type: 'raw' },
-        { url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`, type: 'raw' }
-      );
+    if (!options.skipProxies) {
+      if (isNonGet) {
+        // POST転送対応のCORSプロキシのみを使用
+        candidates.push(
+          { url: `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`, type: 'raw', init: fetchInit },
+          { url: `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`, type: 'raw', init: fetchInit }
+        );
+      } else {
+        candidates.push(
+          { url: `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`, type: 'raw' },
+          { url: `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`, type: 'allorigins-json' },
+          { url: `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`, type: 'raw' },
+          { url: `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`, type: 'raw' }
+        );
+      }
     }
 
     for (const candidate of candidates) {
@@ -311,29 +337,28 @@
     throw new Error('公式サイトからカードリストHTMLを取得できませんでした。');
   }
 
-  async function fetchOfficialFilteredHtml(fieldName, fieldValue, fetchImpl) {
+  async function fetchOfficialFilteredHtml(fieldName, fieldValue, fetchImpl, syncState) {
     const targetVal = String(fieldValue || '').trim();
-    const filterUrl = buildOfficialFilterUrl(
-      targetVal ? { [fieldName]: targetVal } : {},
-      OFFICIAL_CARDLIST_BASE
-    );
-    try {
-      const html = await fetchOfficialHtmlWithFallback(filterUrl, fetchImpl);
-      const selected = extractSelectedFilterValueFromHtml(html, fieldName);
-      if (!targetVal || selected === targetVal) {
-        return html;
+    if (!syncState || !syncState.preferPost) {
+      const filterUrl = buildOfficialFilterUrl(
+        targetVal ? { [fieldName]: targetVal } : {},
+        OFFICIAL_CARDLIST_BASE
+      );
+      try {
+        const html = await fetchOfficialHtmlWithFallback(filterUrl, fetchImpl);
+        const selected = extractSelectedFilterValueFromHtml(html, fieldName);
+        if (!targetVal || selected === targetVal) {
+          return html;
+        }
+        // GET条件無視を確認したら以降の絞り込みはPOSTへ直行し無駄な通信を削減
+        if (syncState) syncState.preferPost = true;
+      } catch (_e) {
+        // GET失敗時もPOST送信へフォールバック
       }
-      // GETの条件指定が無視された場合はPOST送信で絞り込みHTMLを再取得
-    } catch (_e) {
-      // GET失敗時もPOST送信へフォールバック
     }
 
-    const body = new URLSearchParams({
-      [fieldName]: targetVal,
-      display: OFFICIAL_DISPLAY_ALL
-    }).toString();
-    return fetchOfficialHtmlWithFallback(OFFICIAL_CARDLIST_URL, fetchImpl, {
-      skipProxies: true,
+    const body = buildOfficialSearchFormBody(targetVal ? { [fieldName]: targetVal } : {});
+    return fetchOfficialHtmlWithFallback(OFFICIAL_SEARCH_POST_URL, fetchImpl, {
       fetchInit: {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -342,11 +367,17 @@
     });
   }
 
-  async function fetchOfficialSeriesHtml(seriesId, fetchImpl) {
-    return fetchOfficialFilteredHtml('series', seriesId, fetchImpl);
+  async function fetchOfficialSeriesHtml(seriesId, fetchImpl, syncState) {
+    return fetchOfficialFilteredHtml('series', seriesId, fetchImpl, syncState);
   }
 
-  async function enrichMissingAttributesFromOfficial(allCardsMap, filterOptions, metadataMap, fetchImpl) {
+  async function enrichMissingAttributesFromOfficial(
+    allCardsMap,
+    filterOptions,
+    metadataMap,
+    fetchImpl,
+    syncState
+  ) {
     const ENRICH_CONCURRENCY = 4;
     const fields = ['type', 'category', 'brand'];
     const tasks = [];
@@ -383,7 +414,7 @@
         const { field, value } = tasks[nextIndex++];
         if (!hasMissingField(field)) continue;
         try {
-          const html = await fetchOfficialFilteredHtml(field, value, fetchImpl);
+          const html = await fetchOfficialFilteredHtml(field, value, fetchImpl, syncState);
           const selected = extractSelectedFilterValueFromHtml(html, field);
           if (selected !== value) continue;
           const parsed = parseOfficialCardListHtml(html, metadataMap, OFFICIAL_CARDLIST_BASE);
@@ -505,13 +536,17 @@
       registerCards(firstParsed.cards);
       await fetchAndRegisterExtraPages(firstParsed.pageUrls, OFFICIAL_CARDLIST_URL);
 
+      const syncState = { preferPost: false };
+
       // ドロップダウンに列挙された未取得の各弾を自動巡回して統合
       const remainingSeries = (firstParsed.seriesOptions || []).filter(
         (s) => s.id && s.id !== firstParsed.selectedSeriesId
       );
       if (remainingSeries.length > 0) {
         const seriesResults = await Promise.allSettled(
-          remainingSeries.map((series) => fetchOfficialSeriesHtml(series.id, options.fetchImpl))
+          remainingSeries.map((series) =>
+            fetchOfficialSeriesHtml(series.id, options.fetchImpl, syncState)
+          )
         );
         const extraPageTasks = [];
         seriesResults.forEach((res, idx) => {
@@ -552,7 +587,8 @@
           allCardsMap,
           firstParsed.filterOptions,
           metadataMap,
-          options.fetchImpl
+          options.fetchImpl,
+          syncState
         );
         allCardsMap.forEach((card) => {
           if (!card.category) card.category = card.isSideway ? 'アクセサリー' : '未分類';
